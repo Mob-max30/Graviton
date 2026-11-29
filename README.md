@@ -2,8 +2,6 @@
 
 Post-quantum zero-trust group policy, tamper-evident audit logging, and end-to-end encrypted messaging over untrusted storage (`ML-DSA-65` + `ML-KEM-768` + `AES-256-GCM`).
 
-UX inspired by the author's earlier project Pandora's Veil; no code reused. Practice detection fixtures are attributed in [fixtures/ATTRIBUTION.md](fixtures/ATTRIBUTION.md) to `ScalerOpenSourceLabs/Track-4-Toolkit` v1.0.0.
-
 ## System Architecture
 
 ```mermaid
