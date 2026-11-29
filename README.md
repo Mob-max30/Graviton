@@ -58,6 +58,7 @@ python3 -m venv .venv-app
 - **Official Track 4 Toolkit Validator** (with `Track-4-Toolkit` cloned as a sibling directory):
   `python ../Track-4-Toolkit/validate.py --entry track4_service.py`
 - **Real 3-Node End-to-End Demo**: `python -m graviton.demo` (writes `build/evidence/demo_evidence.json`)
+- **Workplace Relay Mesh (Phase 12)**: `python -m graviton.cli mesh demo --dir ./mesh_state --auto --plain` (8-peer BitChat-style governed relay mesh; see [docs/MESH_DESIGN.md](docs/MESH_DESIGN.md) and [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md))
 - **Detection Evaluation (Synthetic + Practice + 10-Seed Held-Out)**:
   `python -m graviton detect-eval --out build/detect-metrics.json`
 - **Performance Benchmarks**: `python bench/benchmark.py` (writes `build/bench.json`)
@@ -73,10 +74,12 @@ Measured outputs are generated into `build/probe.json`, `build/detect-metrics.js
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) — One-page threat model (assets, attackers, assumptions, limits)
 - [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — Trust and environmental assumptions
 - [docs/ENGINE_DESIGN.md](docs/ENGINE_DESIGN.md) — Wire protocol, SQLite schemas, limits, and crash recovery
+- [docs/MESH_DESIGN.md](docs/MESH_DESIGN.md) — Phase 12 governed workplace relay mesh protocol, topology, and honest limits
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — 5-minute workplace relay mesh demo script
 - [docs/DATA_MAP.md](docs/DATA_MAP.md) — Created files, key inventory, and attacker impact
 - [demo/RECORDING_CHECKLIST.md](demo/RECORDING_CHECKLIST.md) — 5-minute demo script
 
 ## What Is Real / What Is Not
 
-- **Real**: Post-quantum `ML-KEM-768` and `ML-DSA-65` via `pqcrypto==0.4.0`; `AES-256-GCM` and `scrypt` via `cryptography==50.0.2`; key separation (`TRACK4_KEY_DIR` vs `TRACK4_STATE_DIR`), HMAC-authenticated state, anti-rollback `.head.json`, hash-chained + MAC'd adapter audit log, single-use `request_id`, bounded exclusive file locks; multi-process TCP node daemons; deterministic rule/graph/clock-skew Sentinel (zero AI/ML).
-- **Not Protected / Limits**: Plaintext TCP by default (optional classical `--tls-cert`/`--tls-key`); metadata (handles, timestamps, sizes) is visible to network and nodes; single-hub `relay`/`vault` data plane in v1; admin `ML-DSA-65` key and admin machine are trusted single points of failure; Track 4 adapter `adapter_state.json` stores contents in plaintext (integrity-protected by HMAC, not encrypted) and a host-root attacker with both state and key dirs can forge MACs; local loopback multi-process clusters only (multi-machine not tested); Python code is not guaranteed constant-time; research prototype not independently audited.
+- **Real**: Post-quantum `ML-KEM-768` and `ML-DSA-65` via `pqcrypto==0.4.0`; `AES-256-GCM` and `scrypt` via `cryptography==50.0.2`; key separation (`TRACK4_KEY_DIR` vs `TRACK4_STATE_DIR`), HMAC-authenticated state, anti-rollback `.head.json`, hash-chained + MAC'd adapter audit log, single-use `request_id`, bounded exclusive file locks; multi-process TCP node daemons; 8-peer multi-hop store-and-forward workplace relay mesh with `ML-DSA-65` hop chains and one-peer revocation gossip; deterministic rule/graph/clock-skew Sentinel (zero AI/ML).
+- **Not Protected / Limits**: Plaintext TCP by default (optional classical `--tls-cert`/`--tls-key`); metadata (handles, timestamps, sizes, and in the mesh `origin`/`destination`/timing) is visible to network, nodes, and relays (not onion routing); mesh radio range is emulated via `topology.json` (Bluetooth is not used); flooding grows with peer count; relays can drop or delay packets; mesh epoch stamp rule enforces `MAX_EPOCH_LAG = 8`; one-time prekeys can run out and there is no Double Ratchet; single-hub `relay`/`vault` data plane in v1; admin `ML-DSA-65` key and admin machine are trusted single points of failure; Track 4 adapter `adapter_state.json` stores contents in plaintext (integrity-protected by HMAC, not encrypted) and a host-root attacker with both state and key dirs can forge MACs; local single-host loopback clusters only (multi-machine not tested); Windows timer granularity affects sub-15ms timings; Python code is not guaranteed constant-time; research prototype not independently audited.

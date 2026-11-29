@@ -21,6 +21,7 @@
 
 ## 4. Honest Limitations
 - **Transport Metadata**: TCP traffic is plaintext unless optional classical TLS (`--tls-cert`/`--tls-key`) is enabled; handles, sizes, and timing are visible.
+- **Workplace Relay Mesh (Phase 12) Limits**: Radio range is emulated via `topology.json` (Bluetooth is not used). Relays see `origin`, `destination`, and timing (not anonymity / onion routing). Flooding grows with peer count; malicious relays can drop or delay packets. Epoch stamp verification enforces `MAX_EPOCH_LAG = 8`. One-time `ML-KEM-768` prekeys can run out under bursty offline delivery and there is no Double Ratchet.
 - **Adapter Confidentiality**: Track 4 adapter `adapter_state.json` stores asset contents in plaintext (integrity-protected by `k_state` HMAC, not encrypted) because the adapter path is stdlib + `pqcrypto` only and refuses custom ciphers.
 - **Host Root**: A host-root attacker with read/write access to both `TRACK4_STATE_DIR` and `TRACK4_KEY_DIR` can forge MACs.
-- **Architecture Scope**: Single-hub `relay`/`vault` data plane in v1; local loopback clusters only (multi-machine not tested); Python code is not guaranteed constant-time; not independently audited.
+- **Architecture Scope**: Single-hub `relay`/`vault` data plane in v1 (plus peer-to-peer mesh relaying in Phase 12); local single-host loopback clusters only (multi-machine not tested); Windows timer granularity affects sub-15ms timing measurements; Python code is not guaranteed constant-time; not independently audited.

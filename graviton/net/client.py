@@ -19,6 +19,10 @@ from graviton.net.protocol import (
     OP_JOIN_LIST,
     OP_JOIN_RESOLVE,
     OP_LIST_INBOX,
+    OP_MESH_FORWARD,
+    OP_MESH_INBOX,
+    OP_MESH_LINK,
+    OP_PREKEY_ANNOUNCE,
     OP_PUT_CHUNK,
     OP_PUT_ENVELOPE,
     OP_STATUS,
@@ -360,4 +364,57 @@ class NodeClient:
         resp = self.send_request(actor, device_id, key_version, signing_sk, OP_AUDIT_PULL, body)
         if resp.status != 0:
             raise NodeClientError(f"AUDIT_PULL denied (status={resp.status})")
+        return json.loads(resp.payload.decode("utf-8"))
+
+    def mesh_forward(
+        self,
+        actor: str,
+        device_id: str,
+        key_version: int,
+        signing_sk: bytes,
+        raw_envelope: bytes,
+    ) -> dict:
+        resp = self.send_request(actor, device_id, key_version, signing_sk, OP_MESH_FORWARD, raw_envelope)
+        if resp.status != 0:
+            raise NodeClientError(f"MESH_FORWARD denied (status={resp.status})")
+        return json.loads(resp.payload.decode("utf-8"))
+
+    def prekey_announce(
+        self,
+        actor: str,
+        device_id: str,
+        key_version: int,
+        signing_sk: bytes,
+        raw_bundle: bytes,
+    ) -> dict:
+        resp = self.send_request(actor, device_id, key_version, signing_sk, OP_PREKEY_ANNOUNCE, raw_bundle)
+        if resp.status != 0:
+            raise NodeClientError(f"PREKEY_ANNOUNCE denied (status={resp.status})")
+        return json.loads(resp.payload.decode("utf-8"))
+
+    def mesh_link(
+        self,
+        actor: str,
+        device_id: str,
+        key_version: int,
+        signing_sk: bytes,
+        neighbour: str,
+        state: str,
+    ) -> dict:
+        body = json.dumps({"neighbour": neighbour, "state": state}, separators=(",", ":")).encode("utf-8")
+        resp = self.send_request(actor, device_id, key_version, signing_sk, OP_MESH_LINK, body)
+        if resp.status != 0:
+            raise NodeClientError(f"MESH_LINK denied (status={resp.status})")
+        return json.loads(resp.payload.decode("utf-8"))
+
+    def mesh_inbox(
+        self,
+        actor: str,
+        device_id: str,
+        key_version: int,
+        signing_sk: bytes,
+    ) -> list[dict]:
+        resp = self.send_request(actor, device_id, key_version, signing_sk, OP_MESH_INBOX, b"")
+        if resp.status != 0:
+            raise NodeClientError(f"MESH_INBOX denied (status={resp.status})")
         return json.loads(resp.payload.decode("utf-8"))

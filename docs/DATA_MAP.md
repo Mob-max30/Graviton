@@ -109,3 +109,17 @@ Observed by running `setup` followed by `revoke` against `track4_service.py` wit
         ├── .state.lock                       (0o600)
         └── node_state.json                   (0o600) -> GENESIS (epoch 1) + REVOKE_ACTOR (epoch 2)
 ```
+
+---
+
+## 10. Workplace Relay Mesh Peer Files (`<mesh_dir>/peers/<peer>/`, Phase 12)
+
+Managed by `graviton/mesh/orchestrator.py` and `graviton/mesh/peer.py`.
+
+| Path pattern | Contents | Writers | Readers | Keys / Secrets stored | Attacker **read** impact | Attacker **write / delete** impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| `<mesh_dir>/topology.json` | Emulated radio adjacency list, `ports`, `group`, `feed_id`, `admin_pk_b64` | `mesh_init()`, `mesh_link()` | `mesh_up()`, `mesh_link()`, `mesh_send()` | None (public topology & admin public key) | Reveals peer graph and ports | Altering links changes simulated radio reachability |
+| `<mesh_dir>/peers/<peer>/peer.keystore.json` | Encrypted `ML-DSA-65` identity keystore (`scrypt` + `AES-256-GCM`) | `mesh_init()` | `run_peer.py`, `mesh_send()`, `mesh_inbox()` | **Peer `ML-DSA-65` secret key** (encrypted at rest) | Cannot recover secret key without passphrase | Modification fails `AES-256-GCM` tag check |
+| `<mesh_dir>/peers/<peer>/mesh_prekeys.enc.json` | Encrypted one-time `ML-KEM-768` prekey secret pool (`scrypt` + `AES-256-GCM`) | `mesh_init()`, `MeshPeerEngine` (consumes used prekeys) | `MeshPeerEngine`, `mesh_inbox()` | **One-time `ML-KEM-768` secret keys** (encrypted at rest) | Cannot recover secret keys without passphrase | Deletion prevents decrypting queued messages for that prekey ID |
+| `<mesh_dir>/peers/<peer>/mesh.db` | SQLite WAL DB (`seen`, `outbox`, `inbox`, `prekeys`) | `MeshPeerEngine` | `MeshPeerEngine`, `mesh_inbox()` | None (stores opaque `ML-KEM-768` + `AES-256-GCM` ciphertext envelopes only) | Reveals `message_id`, `origin`, `destination`, `hop_count`, and timing; **zero plaintext or keys on relays** | Tampering envelope bytes fails `ML-DSA-65` / `AES-256-GCM` verification and triggers Sentinel `M1`/`M2` alerts |
+| `<mesh_dir>/peers/<peer>/node/` | Peer's `Node` policy state (`node_state.json`, `audit.db`) | `Node`, `AuditLog` | `Node`, `MeshPeerEngine`, `detect_attack.py` | Admin & registered device public keys | Reveals policy epoch, revocations, and mesh audit events | Tampering fails `Node.verify_integrity()` / `AuditLog.verify()` |

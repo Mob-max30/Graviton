@@ -38,6 +38,10 @@ OP_AUDIT_PULL = 30
 OP_JOIN_LIST = 31
 OP_JOIN_RESOLVE = 32
 OP_INVITE_CREATE = 33
+OP_MESH_FORWARD = 40
+OP_PREKEY_ANNOUNCE = 41
+OP_MESH_LINK = 42
+OP_MESH_INBOX = 43
 
 SERVICE_BY_OP: dict[int, str] = {
     OP_STATUS: "directory",
@@ -52,6 +56,10 @@ SERVICE_BY_OP: dict[int, str] = {
     OP_JOIN_LIST: "admin",
     OP_JOIN_RESOLVE: "admin",
     OP_INVITE_CREATE: "admin",
+    OP_MESH_FORWARD: "mesh",
+    OP_PREKEY_ANNOUNCE: "mesh",
+    OP_MESH_LINK: "admin",
+    OP_MESH_INBOX: "mesh",
 }
 
 STATUS_OK = 0

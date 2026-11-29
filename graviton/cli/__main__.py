@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import base64
 import cmd
+import os
 from pathlib import Path
 import shlex
 import sys
@@ -20,6 +21,21 @@ from graviton.demo import run_demo
 from graviton.detect import evaluate_detection
 from graviton.doctor import run_doctor
 from graviton.lifecycle import BackupVerificationError, verify_and_load_backup
+from graviton.mesh.detect_attack import run_mesh_attack
+from graviton.mesh.orchestrator import (
+    mesh_down,
+    mesh_inbox,
+    mesh_init,
+    mesh_link,
+    mesh_node_start,
+    mesh_node_stop,
+    mesh_probe,
+    mesh_revoke_via,
+    mesh_send,
+    mesh_status,
+    mesh_up,
+)
+from graviton.mesh.watch_demo import mesh_demo, mesh_watch
 from graviton.net.protocol import DEFAULT_MAX_FRAME_BYTES
 from graviton.nodes import Node
 from graviton.probe import run_revocation_probe
@@ -176,6 +192,56 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("doctor", help="Self-check Python, pqcrypto, AEAD, SQLite RETURNING, state dir, and ports")
     sub.add_parser("demo", help="Run real multi-node end-to-end demonstration scenario")
+
+    p_mesh = sub.add_parser("mesh", help="Governed workplace relay mesh commands")
+    mesh_sub = p_mesh.add_subparsers(dest="mesh_cmd", required=True)
+    pm_init = mesh_sub.add_parser("init", help="Initialise mesh topology, admin, and member peers")
+    pm_init.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_init.add_argument("--topology", type=Path, default=None)
+    pm_init.add_argument("--group", default="workplace-mesh")
+    pm_init.add_argument("--demo-bootstrap", action="store_true")
+    pm_up = mesh_sub.add_parser("up", help="Start real mesh peer processes")
+    pm_up.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_down = mesh_sub.add_parser("down", help="Stop mesh peer processes")
+    pm_down.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_stat = mesh_sub.add_parser("status", help="Show mesh peer statuses")
+    pm_stat.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_send = mesh_sub.add_parser("send", help="Send multi-hop E2EE mesh message")
+    pm_send.add_argument("origin")
+    pm_send.add_argument("destination")
+    pm_send.add_argument("text")
+    pm_send.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_send.add_argument("--max-hops", type=int, default=4)
+    pm_send.add_argument("--ttl", type=int, default=120)
+    pm_inbox = mesh_sub.add_parser("inbox", help="Read decrypted mesh inbox for a peer")
+    pm_inbox.add_argument("handle")
+    pm_inbox.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_link = mesh_sub.add_parser("link", help="Toggle emulated radio link up/down")
+    pm_link.add_argument("state", choices=["up", "down"])
+    pm_link.add_argument("peer_a")
+    pm_link.add_argument("peer_b")
+    pm_link.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_node = mesh_sub.add_parser("node", help="Stop or start an individual mesh peer")
+    pm_node.add_argument("action", choices=["stop", "start"])
+    pm_node.add_argument("handle")
+    pm_node.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_rev = mesh_sub.add_parser("revoke", help="Revoke a peer via ONE peer (gossips across mesh)")
+    pm_rev.add_argument("handle")
+    pm_rev.add_argument("--via", required=True)
+    pm_rev.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_prb = mesh_sub.add_parser("probe", help="Measure revocation, latency, or throughput")
+    pm_prb.add_argument("mode", choices=["revocation", "latency", "throughput"])
+    pm_prb.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_prb.add_argument("--runs", type=int, default=30)
+    pm_atk = mesh_sub.add_parser("attack", help="Run loopback-only capped mesh attack")
+    pm_atk.add_argument("scenario")
+    pm_atk.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_watch = mesh_sub.add_parser("watch", help="Live ANSI/plain mesh console")
+    pm_watch.add_argument("--dir", type=Path, default=Path("state/mesh"))
+    pm_watch.add_argument("--plain", action="store_true")
+    pm_demo = mesh_sub.add_parser("demo", help="Run scripted 8-step workplace mesh demo")
+    pm_demo.add_argument("--auto", action="store_true")
+    pm_demo.add_argument("--plain", action="store_true")
 
     args = parser.parse_args(argv)
 
@@ -586,6 +652,61 @@ def main(argv: list[str] | None = None) -> int:
         except AeadUnavailableError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
+
+    if args.command == "mesh":
+        if not aead_available() and args.mesh_cmd not in ("down", "status"):
+            print("Error: Mesh commands require the 'app' extra ('cryptography').", file=sys.stderr)
+            return 1
+        if args.mesh_cmd == "down":
+            print(f"Stopped {mesh_down(args.dir)} mesh peers")
+            return 0
+        if args.mesh_cmd == "status":
+            for s in mesh_status(args.dir):
+                print(s)
+            return 0
+        if args.mesh_cmd == "demo":
+            mesh_demo(auto=args.auto, plain=args.plain)
+            return 0
+        pw = os.environ.get("GRAVITON_MESH_PASSPHRASE") or read_passphrase("Mesh passphrase: ", confirm=(args.mesh_cmd == "init"))
+        if args.mesh_cmd == "init":
+            mesh_init(args.dir, pw, topology_path=args.topology, group_name=args.group, demo_bootstrap=args.demo_bootstrap)
+            print(f"Mesh initialised at {args.dir}")
+            return 0
+        if args.mesh_cmd == "up":
+            mesh_up(args.dir, pw)
+            print("Mesh peers started")
+            return 0
+        if args.mesh_cmd == "send":
+            print(mesh_send(args.dir, args.origin, args.destination, args.text, pw, max_hops=args.max_hops, ttl_s=args.ttl))
+            return 0
+        if args.mesh_cmd == "inbox":
+            for m in mesh_inbox(args.dir, args.handle, pw):
+                print(m)
+            return 0
+        if args.mesh_cmd == "link":
+            mesh_link(args.dir, args.state, args.peer_a, args.peer_b, pw)
+            print(f"Link {args.peer_a}<->{args.peer_b} set {args.state}")
+            return 0
+        if args.mesh_cmd == "node":
+            if args.action == "stop":
+                mesh_node_stop(args.dir, args.handle)
+            else:
+                mesh_node_start(args.dir, args.handle, pw)
+            print(f"Node {args.handle}: {args.action}")
+            return 0
+        if args.mesh_cmd == "revoke":
+            print(mesh_revoke_via(args.dir, args.handle, args.via, pw))
+            return 0
+        if args.mesh_cmd == "probe":
+            print(mesh_probe(args.dir, args.mode, pw, runs=args.runs))
+            return 0
+        if args.mesh_cmd == "attack":
+            for r in run_mesh_attack(args.dir, args.scenario, pw):
+                print(r)
+            return 0
+        if args.mesh_cmd == "watch":
+            mesh_watch(args.dir, pw, plain=args.plain)
+            return 0
 
     return 2
 

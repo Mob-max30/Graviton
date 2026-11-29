@@ -317,6 +317,29 @@ class Node:
             state = self._load_raw_state()
             return [base64.b64decode(b, validate=True) for b in state["applied_entries"][since_epoch:]]
 
+    def was_key_revoked_at_epoch(
+        self, actor: str, device_id: str, key_version: int, target_epoch: int
+    ) -> bool:
+        """Read-only replay of applied_entries[:target_epoch] to check revocation at epoch E (O(E))."""
+        with _state_lock(self.state_dir):
+            state = self._load_raw_state()
+            if not self._verify_state_integrity(state):
+                return True
+            entries_b64 = state.get("applied_entries", [])[: max(0, int(target_epoch))]
+            registry: dict = {}
+            revoked_actors: list[str] = []
+            for raw_b64 in entries_b64:
+                raw = base64.b64decode(raw_b64, validate=True)
+                body, _ = unpack_signed_entry(raw)
+                entry = decode_entry_body(body)
+                _apply_semantic_transition(registry, revoked_actors, entry)
+            if actor in revoked_actors:
+                return True
+            dev = registry.get(actor, {}).get(device_id)
+            if dev is None or dev.get("revoked"):
+                return True
+            return False
+
     def get_device_public_key(self, actor: str, device_id: str, key_version: int) -> bytes | None:
         """Return registered ML-DSA-65 public key for exact (actor, device_id, key_version)."""
         with _state_lock(self.state_dir):

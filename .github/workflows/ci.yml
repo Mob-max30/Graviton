@@ -80,3 +80,38 @@ jobs:
         with:
           name: revocation-probe-results
           path: Graviton/probe_results.json
+
+  linux-mesh-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Graviton
+        uses: actions/checkout@v4
+        with:
+          path: Graviton
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install core + app extra (pqcrypto==0.4.0 + cryptography==50.0.2)
+        working-directory: Graviton
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt cryptography==50.0.2
+
+      - name: Run Phase 12 Mesh tests (M1 core, M2 multi-process, M3-M5 detection & demo)
+        working-directory: Graviton
+        run: |
+          python -m unittest tests/mesh/test_stage_m1_core.py tests/mesh/test_stage_m2_peers.py tests/mesh/test_stage_m3_m4_m5.py -v
+
+      - name: Run 10-run mesh revocation probe and upload artifact
+        working-directory: Graviton
+        run: |
+          python -c "import json, secrets, tempfile, shutil; from pathlib import Path; from graviton.mesh.orchestrator import mesh_init, mesh_up, mesh_down, mesh_probe; d = Path(tempfile.mkdtemp(prefix='ci_mesh_')); pw = secrets.token_hex(12); mesh_init(d, pw, demo_bootstrap=True); mesh_up(d, pw); res = mesh_probe(d, 'revocation', pw, runs=10); Path('mesh_probe_results.json').write_text(json.dumps(res, indent=2)); mesh_down(d); shutil.rmtree(d, ignore_errors=True)"
+
+      - name: Upload mesh probe results artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-probe-results
+          path: Graviton/mesh_probe_results.json
