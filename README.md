@@ -110,8 +110,6 @@ Measured outputs are written to `build/` rather than hard coded in documentation
 * **Flooding and Availability**: Controlled flooding grows with peer count and out degree, and a malicious relay can drop or delay packets before revocation converges.
 * **Epoch Lag and Prekeys**: Mesh hop verification enforces `MAX_EPOCH_LAG = 8`, rejecting historical envelopes older than eight epochs behind a peer's applied feed. One time `ML-KEM-768` prekeys can be exhausted under sustained offline bursts, and there is no Double Ratchet.
 * **Local Loopback Prototype**: Multi-process clusters and mesh topologies are tested on local loopback (`127.0.0.1`) rather than across physical machines. Windows timer granularity affects sub 15 millisecond latency measurements. Python code is not guaranteed constant time, and this research prototype has not undergone an independent security audit.
-* **Track 4 Adapter Scope**: In the minimal `pqcrypto` only adapter (`track4_service.py`), `adapter_state.json` protects contents with `k_state` HMAC integrity rather than encryption, and a host root attacker with access to both state and key directories can forge MACs.
 
 ---
 
-*UX inspired by the author's earlier project Pandora's Veil; no code reused. Practice detection fixtures are attributed in [fixtures/ATTRIBUTION.md](fixtures/ATTRIBUTION.md) to `ScalerOpenSourceLabs/Track-4-Toolkit` v1.0.0.*
