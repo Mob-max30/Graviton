@@ -35,6 +35,10 @@ from graviton.net.protocol import (
     OP_JOIN_LIST,
     OP_JOIN_RESOLVE,
     OP_LIST_INBOX,
+    OP_MESH_FORWARD,
+    OP_MESH_INBOX,
+    OP_MESH_LINK,
+    OP_PREKEY_ANNOUNCE,
     OP_PUT_CHUNK,
     OP_PUT_ENVELOPE,
     OP_STATUS,
@@ -150,6 +154,7 @@ class NodeDaemon:
         sync_interval_s: float = 1.0,
         max_envelopes_per_user: int = MAX_ENVELOPES_PER_USER,
         max_storage_bytes_per_user: int = MAX_STORAGE_BYTES_PER_USER,
+        mesh_engine=None,
     ) -> None:
         self.node_dir = Path(node_dir)
         self.host = host
@@ -164,6 +169,7 @@ class NodeDaemon:
         self.sync_interval_s = sync_interval_s
         self.max_envelopes_per_user = max_envelopes_per_user
         self.max_storage_bytes_per_user = max_storage_bytes_per_user
+        self.mesh_engine = mesh_engine
 
         if host not in ("127.0.0.1", "::1", "localhost"):
             print(
@@ -270,16 +276,21 @@ class NodeDaemon:
         device_id: str = "",
         req_hash: str = "",
     ) -> None:
-        detail = json.dumps(
-            {
-                "node_id": self.node_id,
-                "service": service,
-                "device_id": device_id,
-                "reason": reason,
-                "request_hash": req_hash,
-            },
-            separators=(",", ":"),
-        )
+        detail_obj = {
+            "node_id": self.node_id,
+            "service": service,
+            "device_id": device_id,
+            "reason": reason,
+            "request_hash": req_hash,
+        }
+        if isinstance(reason, str) and reason.startswith("{"):
+            try:
+                extra = json.loads(reason)
+                if isinstance(extra, dict):
+                    detail_obj.update(extra)
+            except Exception:
+                pass
+        detail = json.dumps(detail_obj, separators=(",", ":"))
         self.audit.append_event(
             AuthenticatedSession(actor=actor or "anonymous"),
             op_name,
@@ -302,12 +313,14 @@ class NodeDaemon:
             return self._sign_response(body, 0, STATUS_BAD_REQUEST, b"")
 
         applied = 0
+        applied_entries: list[bytes] = []
         statuses: list[str] = []
         for raw in entries:
             res = self.node.apply_entry(raw)
             statuses.append(res.status)
             if res.applied:
                 applied += 1
+                applied_entries.append(raw)
             elif res.status != "already_applied":
                 self._audit_event(
                     "feed-push",
@@ -328,6 +341,12 @@ class NodeDaemon:
             f"applied={applied}",
             req_hash=req_hash,
         )
+        if self.mesh_engine is not None and applied_entries:
+            threading.Thread(
+                target=self.mesh_engine.push_feed_to_neighbours,
+                args=(applied_entries,),
+                daemon=True,
+            ).start()
         payload = json.dumps({"applied": applied, "statuses": statuses}, separators=(",", ":")).encode("utf-8")
         return self._sign_response(body, 0, STATUS_OK, payload)
 
@@ -784,6 +803,40 @@ class NodeDaemon:
             self._audit_event(req.actor, service, "GET_CHUNK", "allow", f"key={chunk_key}", device_id=req.device_id, req_hash=req_hash)
             return self._sign_response(body, req.seq, STATUS_OK, out), False
 
+        if req.op == OP_MESH_LINK and self.mesh_engine is not None:
+            if req.actor not in self.operators:
+                self._audit_event(req.actor, service, "MESH_LINK", "deny", "OPERATOR_REQUIRED", device_id=req.device_id, req_hash=req_hash)
+                return self._sign_response(body, req.seq, STATUS_DENIED, b""), False
+            try:
+                data = json.loads(req.payload.decode("utf-8"))
+                ok = self.mesh_engine.set_link_state(str(data["neighbour"]), str(data["state"]))
+            except Exception:
+                return self._sign_response(body, req.seq, STATUS_BAD_REQUEST, b""), False
+            if not ok:
+                return self._sign_response(body, req.seq, STATUS_DENIED, b""), False
+            self._audit_event(req.actor, service, "MESH_LINK", "allow", f"{data['neighbour']}={data['state']}", device_id=req.device_id, req_hash=req_hash)
+            return self._sign_response(body, req.seq, STATUS_OK, b'{"updated":true}'), False
+
+        if req.op == OP_MESH_FORWARD and self.mesh_engine is not None:
+            allow_self = req.actor == self.mesh_engine.handle
+            ok, res = self.mesh_engine.handle_mesh_forward(req.actor, req.payload, allow_self_origin=allow_self)
+            if not ok:
+                return self._sign_response(body, req.seq, STATUS_DENIED, b""), False
+            return self._sign_response(body, req.seq, STATUS_OK, json.dumps(res, separators=(",", ":")).encode("utf-8")), False
+
+        if req.op == OP_PREKEY_ANNOUNCE and self.mesh_engine is not None:
+            ok, res = self.mesh_engine.handle_prekey_announce(req.actor, req.payload)
+            if not ok:
+                return self._sign_response(body, req.seq, STATUS_DENIED, b""), False
+            return self._sign_response(body, req.seq, STATUS_OK, json.dumps(res, separators=(",", ":")).encode("utf-8")), False
+
+        if req.op == OP_MESH_INBOX and self.mesh_engine is not None:
+            if req.actor != self.mesh_engine.handle and req.actor not in self.operators:
+                self._audit_event(req.actor, service, "MESH_INBOX", "deny", "FORBIDDEN", device_id=req.device_id, req_hash=req_hash)
+                return self._sign_response(body, req.seq, STATUS_DENIED, b""), False
+            items = self.mesh_engine.read_inbox()
+            return self._sign_response(body, req.seq, STATUS_OK, json.dumps(items, separators=(",", ":")).encode("utf-8")), False
+
         self._audit_event(
             req.actor, service, f"OP_{req.op}", "deny", "UNSUPPORTED_OP",
             device_id=req.device_id, req_hash=req_hash,
@@ -898,6 +951,8 @@ class NodeDaemon:
             sync_t = threading.Thread(target=self._upstream_sync_loop, daemon=True)
             sync_t.start()
         assert self._srv_sock is not None
+        if self.mesh_engine is not None:
+            self.mesh_engine.start_background()
         while not self._stop_event.is_set():
             try:
                 conn, addr = self._srv_sock.accept()
@@ -916,6 +971,8 @@ class NodeDaemon:
 
     def stop(self) -> None:
         self._stop_event.set()
+        if self.mesh_engine is not None:
+            self.mesh_engine.stop_background()
         if self._srv_sock is not None:
             try:
                 self._srv_sock.close()
