@@ -1,40 +1,41 @@
 # Graviton
 
-Post-quantum zero-trust group policy, tamper-evident audit logging, and end-to-end encrypted messaging over untrusted storage (`ML-DSA-65` + `ML-KEM-768` + `AES-256-GCM`).
+**Post-quantum zero trust policy governance, tamper evident audit logging, and governed workplace relay messaging.**
 
-UX inspired by the author's earlier project Pandora's Veil; no code reused. Practice detection fixtures are attributed in [fixtures/ATTRIBUTION.md](fixtures/ATTRIBUTION.md) to `ScalerOpenSourceLabs/Track-4-Toolkit` v1.0.0.
+![Graviton Post-Quantum Zero-Trust Mesh](docs/images/graviton-hero.jpg)
 
-## System Architecture
+Graviton secures group communication and access control against both classical adversaries and future quantum computers. It pairs `ML-DSA-65` identity and policy signatures with `ML-KEM-768` and `AES-256-GCM` end to end encryption, deterministic Sentinel anomaly detection, and a governed peer relay mesh inspired by BitChat style relaying for workplace environments.
 
-```mermaid
-flowchart TD
-    Admin["Group Admin\nML-DSA-65 in scrypt Keystore"] -->|"FEED_PUSH / INVITE_CREATE / JOIN_RESOLVE"| Hub["Hub Node Daemon\ngraviton node run\nML-DSA-65 + SQLite"]
-    Hub -->|"FEED_PULL (sync loop)"| Rep1["Replica Node 1\nIndependent Verification"]
-    Hub -->|"FEED_PULL (sync loop)"| Rep2["Replica Node 2\nIndependent Verification"]
+---
 
-    MemberA["Member A\nDevice Key in scrypt Keystore"] -->|"Signed REQUEST (ML-DSA-65)\nCiphertext Envelopes & Chunks"| Hub
-    MemberB["Member B\nDevice Key in scrypt Keystore"] -->|"Signed REQUEST (ML-DSA-65)\nLIST_INBOX / FETCH / ACK"| Hub
-    Attacker["Host / DB Attacker\nSQLite Copy / Replay / Tamper"] -.->|"Denied & Audited"| Hub
+## Core Capabilities
 
-    Sentinel["Sentinel\ngraviton sentinel run"] -->|"AUDIT_PULL"| Hub
-    Sentinel -->|"AUDIT_PULL"| Rep1
-    Sentinel -->|"AUDIT_PULL"| Rep2
-    Sentinel -->|"JSON Lines"| Alerts["alerts.jsonl\ngraviton alerts"]
-```
+| Capability | Implementation |
+| --- | --- |
+| **Post-Quantum Policy Feed** | `ML-DSA-65` signed, hash chained policy entries (`REGISTER_KEY`, `ROTATE_KEY`, `REVOKE_DEVICE`, `REVOKE_ACTOR`) replicated across independent nodes. |
+| **End to End Encrypted Data Plane** | Ephemeral `ML-KEM-768` key encapsulation combined with `HKDF-SHA-256` and `AES-256-GCM` authenticated encryption. Relays and storage nodes hold opaque ciphertext only. |
+| **Governed Workplace Relay Mesh** | Eight separate OS peer processes communicating over authenticated TCP sockets, using `ML-DSA-65` hop chains, SQLite WAL store and forward outboxes, and one peer revocation gossip. |
+| **Tamper Evident Audit & Detection** | Hash chained SQLite `audit.db` protected by abort triggers, paired with deterministic rule, graph, and clock skew Sentinel detection (`M1` through `M5`, with zero AI or ML). |
+| **Encrypted Key Lifecycle** | `scrypt` plus `AES-256-GCM` encrypted keystores, crash safe key rotation write ahead logs, and `ML-DSA-65` signed key backups. |
 
-```mermaid
-flowchart LR
-    P["Plaintext Message or File"] --> HS["Ephemeral ML-KEM-768\n+ ML-DSA-65 Handshake"]
-    HS --> SK["Session Key (HKDF)\nEphemeral Secret Deleted"]
-    SK --> ENC["AES-256-GCM\nAAD: recipient, sender, session, counter"]
-    ENC -->|"Optional Chunking"| DB[("Node SQLite\nrelay_vault.db\nCiphertext Only")]
-    DB -->|"Burn After Reading:\nDELETE ... RETURNING"| RX["Recipient Verify & Decrypt\nReplay Cache + ChunkedReceiver"]
-    DB -.->|"Stolen DB Copy / Tampered Row"| ATK["No Plaintext or Keys\nTampering Rejected"]
-```
+---
 
-## Clean-Machine Setup (Linux, Python 3.12)
+## Cryptographic and Relay Pipeline
 
-### Core & Track 4 Adapter (`pqcrypto==0.4.0` only)
+![Graviton Cryptographic Pipeline](docs/images/graviton-pipeline.jpg)
+
+1. **Sender Encryption**: The origin member (`Arjun`) seals the message payload with a one time `ML-KEM-768` prekey and `AES-256-GCM`, then signs the outer envelope header (`mesh-origin`) using `ML-DSA-65`.
+2. **Signed Hop Chain**: Each authorized relay (`Tara`, `Dev`, `Meera`, or `Zoya`) verifies the neighbour, the origin signature, the epoch stamp, and every prior hop before appending its own `ML-DSA-65` hop signature (`mesh-hop`).
+3. **Ciphertext Only Storage**: Intermediate relays store queued packets in `mesh.db` (`outbox` and `seen` tables) strictly as ciphertext. A copy of a relay database contains zero plaintext and zero decryption keys.
+4. **Recipient Delivery and Sentinel Audit**: The destination (`Neel`) verifies the full chain, decrypts the payload, and stores it locally. Meanwhile, the deterministic Sentinel evaluates audit events across peers to catch tampering, replays, loops, floods, and revoked relays.
+
+---
+
+## Quick Start
+
+### 1. Core Environment (`pqcrypto==0.4.0` only)
+
+Use this environment for the Track 4 adapter, core policy engine, and unit tests:
 
 ```bash
 python3 -m venv .venv
@@ -43,7 +44,9 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-### Full Engine (`pqcrypto==0.4.0` + `cryptography==50.0.2`)
+### 2. Full Engine Environment (`pqcrypto==0.4.0` + `cryptography==50.0.2`)
+
+Use this environment for `AES-256-GCM` data plane encryption, multi-process node clusters, and the governed workplace relay mesh:
 
 ```bash
 python3 -m venv .venv-app
@@ -52,34 +55,63 @@ python3 -m venv .venv-app
 .venv-app/bin/graviton doctor
 ```
 
-## Exact Verification Commands
+*(On Windows PowerShell, replace `.venv-app/bin/` with `.venv-app\Scripts\`.)*
 
-- **Unit & Engine Tests**: `python -m unittest discover -s tests -v`
-- **Official Track 4 Toolkit Validator** (with `Track-4-Toolkit` cloned as a sibling directory):
-  `python ../Track-4-Toolkit/validate.py --entry track4_service.py`
-- **Real 3-Node End-to-End Demo**: `python -m graviton.demo` (writes `build/evidence/demo_evidence.json`)
-- **Workplace Relay Mesh (Phase 12)**: `python -m graviton.cli mesh demo --dir ./mesh_state --auto --plain` (8-peer BitChat-style governed relay mesh; see [docs/MESH_DESIGN.md](docs/MESH_DESIGN.md) and [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md))
-- **Detection Evaluation (Synthetic + Practice + 10-Seed Held-Out)**:
-  `python -m graviton detect-eval --out build/detect-metrics.json`
-- **Performance Benchmarks**: `python bench/benchmark.py` (writes `build/bench.json`)
-- **Red-Team Scenarios (loopback only)**: `graviton redteam all --target 127.0.0.1:<PORT>`
-- **2-Page Brief PDF**: `TRACK4_VIDEO_URL=<url> python docs/brief/generate_brief.py` (reads `build/*.json`)
+---
 
-Measured outputs are generated into `build/probe.json`, `build/detect-metrics.json`, `build/bench.json`, and `build/evidence/demo_evidence.json` (summarized in `build/FINAL_REPORT.md`) rather than hard-coded in documentation.
+## Workplace Relay Mesh Demo
 
-## Documentation
+You can launch an eight peer workplace mesh (`Kavya` as admin, `Arjun` as origin, `Neel` as destination, `Tara`, `Dev`, `Meera`, `Zoya` as relays, and `Mallory` as a malicious insider relay) with a single command:
 
-- [docs/COMPLIANCE_MATRIX.md](docs/COMPLIANCE_MATRIX.md) — 12 Track 4 objectives mapped to code, tests, commands, and limits
-- [docs/EVIDENCE_SHEET.md](docs/EVIDENCE_SHEET.md) — Evidence artifact inventory
-- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) — One-page threat model (assets, attackers, assumptions, limits)
-- [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — Trust and environmental assumptions
-- [docs/ENGINE_DESIGN.md](docs/ENGINE_DESIGN.md) — Wire protocol, SQLite schemas, limits, and crash recovery
-- [docs/MESH_DESIGN.md](docs/MESH_DESIGN.md) — Phase 12 governed workplace relay mesh protocol, topology, and honest limits
-- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — 5-minute workplace relay mesh demo script
-- [docs/DATA_MAP.md](docs/DATA_MAP.md) — Created files, key inventory, and attacker impact
-- [demo/RECORDING_CHECKLIST.md](demo/RECORDING_CHECKLIST.md) — 5-minute demo script
+```powershell
+$env:GRAVITON_MESH_PASSPHRASE = "workplace-mesh-demo-passphrase"
+.venv-app\Scripts\python.exe -m graviton.cli mesh demo --dir ./mesh_demo_state --auto --plain
+```
 
-## What Is Real / What Is Not
+To step through the live interactive controls yourself (starting peers, watching live hop traces, testing offline store and forward, revoking `Tara` via a single peer, and running `Mallory` attack scenarios), follow [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 
-- **Real**: Post-quantum `ML-KEM-768` and `ML-DSA-65` via `pqcrypto==0.4.0`; `AES-256-GCM` and `scrypt` via `cryptography==50.0.2`; key separation (`TRACK4_KEY_DIR` vs `TRACK4_STATE_DIR`), HMAC-authenticated state, anti-rollback `.head.json`, hash-chained + MAC'd adapter audit log, single-use `request_id`, bounded exclusive file locks; multi-process TCP node daemons; 8-peer multi-hop store-and-forward workplace relay mesh with `ML-DSA-65` hop chains and one-peer revocation gossip; deterministic rule/graph/clock-skew Sentinel (zero AI/ML).
-- **Not Protected / Limits**: Plaintext TCP by default (optional classical `--tls-cert`/`--tls-key`); metadata (handles, timestamps, sizes, and in the mesh `origin`/`destination`/timing) is visible to network, nodes, and relays (not onion routing); mesh radio range is emulated via `topology.json` (Bluetooth is not used); flooding grows with peer count; relays can drop or delay packets; mesh epoch stamp rule enforces `MAX_EPOCH_LAG = 8`; one-time prekeys can run out and there is no Double Ratchet; single-hub `relay`/`vault` data plane in v1; admin `ML-DSA-65` key and admin machine are trusted single points of failure; Track 4 adapter `adapter_state.json` stores contents in plaintext (integrity-protected by HMAC, not encrypted) and a host-root attacker with both state and key dirs can forge MACs; local single-host loopback clusters only (multi-machine not tested); Windows timer granularity affects sub-15ms timings; Python code is not guaranteed constant-time; research prototype not independently audited.
+---
+
+## Verification Commands
+
+| Check | Command |
+| --- | --- |
+| **Core Unit Suite** | `.venv/bin/python -m unittest discover -s tests -v` |
+| **Track 4 Toolkit Validator** | `python ../Track-4-Toolkit/validate.py --entry track4_service.py` |
+| **Phase 12 Mesh Suite** | `.venv-app/bin/python -m unittest tests/mesh/test_stage_m1_core.py tests/mesh/test_stage_m2_peers.py tests/mesh/test_stage_m3_m4_m5.py -v` |
+| **Three Node Engine Demo** | `.venv-app/bin/python -m graviton.demo` |
+| **Detection Evaluation** | `.venv-app/bin/python -m graviton detect-eval --out build/detect-metrics.json` |
+| **Performance Benchmarks** | `.venv-app/bin/python bench/benchmark.py` |
+| **Red Team Suite (Loopback)** | `.venv-app/bin/graviton redteam all --target 127.0.0.1:<PORT>` |
+
+Measured outputs are written to `build/` rather than hard coded in documentation.
+
+---
+
+## Documentation Index
+
+| Document | Purpose |
+| --- | --- |
+| [docs/MESH_DESIGN.md](docs/MESH_DESIGN.md) | Workplace relay mesh wire format, topology, revocation rules, and limits |
+| [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | Five minute live walkthrough for the eight peer workplace mesh |
+| [docs/ENGINE_DESIGN.md](docs/ENGINE_DESIGN.md) | Node daemon protocol, SQLite schemas, and crash recovery |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Protected assets, threat actors, trust assumptions, and honest limits |
+| [docs/DATA_MAP.md](docs/DATA_MAP.md) | Complete inventory of files, databases, and keys on disk |
+| [docs/COMPLIANCE_MATRIX.md](docs/COMPLIANCE_MATRIX.md) | Track 4 objectives mapped to source code, tests, and evidence |
+| [docs/EVIDENCE_SHEET.md](docs/EVIDENCE_SHEET.md) | Artifact and verification inventory |
+| [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) | Environmental and trust boundary assumptions |
+
+---
+
+## Honest Scope and Limitations
+
+* **Emulated Radio Range**: Mesh peer reachability is emulated using `topology.json` over local loopback TCP (`127.0.0.1`). Bluetooth hardware is not used.
+* **Metadata Visibility**: Relays cannot read message contents, but they can observe `origin`, `destination`, packet sizes, and timing. Graviton does not implement onion routing or traffic anonymity.
+* **Flooding and Availability**: Controlled flooding grows with peer count and out degree, and a malicious relay can drop or delay packets before revocation converges.
+* **Epoch Lag and Prekeys**: Mesh hop verification enforces `MAX_EPOCH_LAG = 8`, rejecting historical envelopes older than eight epochs behind a peer's applied feed. One time `ML-KEM-768` prekeys can be exhausted under sustained offline bursts, and there is no Double Ratchet.
+* **Local Loopback Prototype**: Multi-process clusters and mesh topologies are tested on local loopback (`127.0.0.1`) rather than across physical machines. Windows timer granularity affects sub 15 millisecond latency measurements. Python code is not guaranteed constant time, and this research prototype has not undergone an independent security audit.
+* **Track 4 Adapter Scope**: In the minimal `pqcrypto` only adapter (`track4_service.py`), `adapter_state.json` protects contents with `k_state` HMAC integrity rather than encryption, and a host root attacker with access to both state and key directories can forge MACs.
+
+---
+
+*UX inspired by the author's earlier project Pandora's Veil; no code reused. Practice detection fixtures are attributed in [fixtures/ATTRIBUTION.md](fixtures/ATTRIBUTION.md) to `ScalerOpenSourceLabs/Track-4-Toolkit` v1.0.0.*
